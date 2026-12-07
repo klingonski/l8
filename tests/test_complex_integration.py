@@ -120,3 +120,63 @@ def test_tenants_settlements_creation():
     tenants_settlements = manager.create_tenants_settlements(apartment_settlement)
     assert isinstance(tenants_settlements, list)
     assert len(tenants_settlements) == 0
+
+
+def test_apartment_events_report_filters_solved_events():
+    manager = Manager(Parameters())
+    manager.load_additional_data()
+    manager.apartment_events[0].solved = True
+
+    unsolved_events = manager.generate_apartment_events_report('apart-polanka')
+    all_events = manager.generate_apartment_events_report('apart-polanka', only_unsolved=False)
+
+    assert len(unsolved_events) == 2
+    assert len(all_events) == 3
+    with pytest.raises(ValueError, match="Apartment key does not exist"):
+        manager.generate_apartment_events_report('missing-apartment')
+
+
+@pytest.mark.parametrize(
+    ("method_name", "arguments"),
+    [
+        ("get_settlement", ("apart-polanka", 2025, 0)),
+        ("get_debtors", ("apart-polanka", 2025, 13)),
+        ("has_any_bills", ("apart-polanka", 2025, 0)),
+        (
+            "create_tenants_settlements",
+            (
+                ApartmentSettlement(
+                    key="apart-polanka-2025-13",
+                    apartment="apart-polanka",
+                    month=13,
+                    year=2025,
+                    total_due_pln=0.0,
+                ),
+            ),
+        ),
+    ],
+)
+def test_settlement_methods_reject_invalid_months(method_name, arguments):
+    manager = Manager(Parameters())
+
+    with pytest.raises(ValueError, match="Month must be between 1 and 12"):
+        getattr(manager, method_name)(*arguments)
+
+
+def test_settlement_methods_handle_missing_apartments(monkeypatch):
+    manager = Manager(Parameters())
+
+    assert manager.get_settlement('missing-apartment', 2025, 1) is None
+    settlement = ApartmentSettlement(
+        key="missing-apartment-2025-1",
+        apartment="missing-apartment",
+        month=1,
+        year=2025,
+        total_due_pln=0.0,
+    )
+    assert manager.create_tenants_settlements(settlement) is None
+    with pytest.raises(ValueError, match="Apartment key does not exist"):
+        manager.has_any_bills('missing-apartment', 2025, 1)
+
+    monkeypatch.setattr(manager, "get_apartment_costs", lambda *_: None)
+    assert manager.get_settlement('apart-polanka', 2025, 1) is None
